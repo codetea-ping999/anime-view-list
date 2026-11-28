@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101025" />
+    <meta name="description" content="観たアニメの記憶を、感想と一緒に残しておく個人用アニメ視聴ログ。" />
+    <title>anime.log — アニメ視聴記録</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" type="module"></script>
+  </head>
+  <body>
+    <div class="site-shell">
+      <header class="site-header">
+        <a href="./" class="brand" aria-label="anime.log ホーム"><span class="brand-mark">✳</span><span>anime<span class="brand-dot">.</span>log</span></a>
+        <div class="header-actions">
+          <span class="local-label" title="データはこのブラウザ内に保存されます">● ローカル保存</span>
+          <button class="button button-quiet" id="importButton" type="button">↑ 読み込む</button>
+          <button class="button button-quiet" id="exportButton" type="button">↓ バックアップ</button>
+          <input id="importFile" type="file" accept="application/json,.json" hidden />
+        </div>
+      </header>
+
+      <main>
+        <section class="hero" aria-labelledby="heroTitle">
+          <div class="hero-content">
+            <span class="eyebrow"><span class="eyebrow-line"></span> YOUR ANIME JOURNAL</span>
+            <h1 id="heroTitle">観た作品と、<br /><em>あの日の気持ち。</em></h1>
+            <p>好きだったシーンも、心に残ったセリフも。<br class="desktop-break" />観終わった瞬間の感想を、ここに残そう。</p>
+            <button class="button button-primary hero-button" id="addButton" type="button"><span aria-hidden="true">＋</span> 作品を記録する</button>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="orb orb-one"></div><div class="orb orb-two"></div>
+            <div class="hero-art-card art-card-back"><span>記憶の断片</span><span>✦</span></div>
+            <div class="hero-art-card art-card-front"><span class="art-small">EPISODE 01</span><span class="art-star">✳</span><span class="art-big">MY<br />FAVORITES</span><span class="art-footer">すき、を記録する。</span></div>
+          </div>
+        </section>
+
+        <section class="overview" aria-label="視聴記録の集計">
+          <div class="stat"><span class="stat-icon peach">▣</span><div><span class="stat-number" id="totalCount">0</span><span class="stat-label">登録した作品</span></div></div>
+          <div class="stat"><span class="stat-icon violet">✓</span><div><span class="stat-number" id="completedCount">0</span><span class="stat-label">視聴済み</span></div></div>
+          <div class="stat"><span class="stat-icon blue">▶</span><div><span class="stat-number" id="watchingCount">0</span><span class="stat-label">視聴中</span></div></div>
+          <div class="stat"><span class="stat-icon yellow">★</span><div><span class="stat-number" id="favoriteCount">0</span><span class="stat-label">お気に入り</span></div></div>
+        </section>
+
+        <section class="library" aria-labelledby="libraryTitle">
+          <div class="section-heading"><div><span class="eyebrow">THE COLLECTION</span><h2 id="libraryTitle">マイアニメリスト <span id="resultCount" class="result-count">0</span></h2></div></div>
+          <div class="toolbar">
+            <div class="search-wrap"><span aria-hidden="true">⌕</span><label class="sr-only" for="searchInput">作品名・感想・タグで検索</label><input id="searchInput" type="search" placeholder="作品名・感想・タグで検索..." autocomplete="off" /></div>
+            <label class="sr-only" for="sortSelect">並び順</label>
+            <select id="sortSelect" class="sort-select"><option value="updated">最近更新した順</option><option value="finished">視聴完了日が新しい順</option><option value="score">評価が高い順</option><option value="title">タイトル順</option></select>
+          </div>
+          <div class="filter-row" aria-label="視聴状態で絞り込み">
+            <div class="filter-chips" id="statusFilters">
+              <button type="button" class="chip is-active" data-status="all" aria-pressed="true">すべて</button>
+              <button type="button" class="chip" data-status="completed" aria-pressed="false">視聴済み</button>
+              <button type="button" class="chip" data-status="watching" aria-pressed="false">視聴中</button>
+              <button type="button" class="chip" data-status="planned" aria-pressed="false">観たい</button>
+              <button type="button" class="chip" data-status="on_hold" aria-pressed="false">保留</button>
+              <button type="button" class="chip" data-status="dropped" aria-pressed="false">断念</button>
+            </div>
+            <label class="favorite-filter"><input type="checkbox" id="favoritesOnly" /> ★ お気に入りのみ</label>
+          </div>
+          <div class="anime-grid" id="animeGrid" aria-live="polite"></div>
+          <div class="empty-state" id="emptyState" hidden><div class="empty-illustration">✳</div><h3 id="emptyTitle">まだ記録がありません</h3><p id="emptyMessage">最初の一作品を登録して、あなただけの視聴日記を始めましょう。</p><button class="button button-primary" type="button" id="emptyAddButton">＋ 作品を登録する</button></div>
+        </section>
+      </main>
+      <footer class="site-footer"><span>anime<span class="brand-dot">.</span>log</span><span>記録はこの端末・ブラウザに保存されます。定期的なバックアップをおすすめします。</span></footer>
+    </div>
+
+    <dialog id="entryDialog" class="modal entry-modal" aria-labelledby="entryDialogTitle">
+      <form id="entryForm" novalidate>
+        <div class="modal-header"><div><span class="eyebrow">ADD TO JOURNAL</span><h2 id="entryDialogTitle">作品を記録</h2></div><button type="button" class="icon-button" id="closeFormButton" aria-label="閉じる">×</button></div>
+        <div class="modal-body">
+          <div class="form-section-label">作品について</div>
+          <div class="field"><label for="titleField">タイトル <span class="required">*</span></label><input id="titleField" name="title" maxlength="120" required placeholder="例：好きなアニメのタイトル" /></div>
+          <div class="field-grid three-col">
+            <div class="field"><label for="typeField">作品タイプ</label><select id="typeField" name="type"><option value="tv">TVアニメ</option><option value="movie">劇場版</option><option value="ova">OVA / ONA</option><option value="other">その他</option></select></div>
+            <div class="field"><label for="yearField">公開年</label><input id="yearField" name="year" type="number" min="1900" max="2100" placeholder="2026" /></div>
+            <div class="field"><label for="statusField">視聴状況</label><select id="statusField" name="status"><option value="completed">視聴済み</option><option value="watching">視聴中</option><option value="planned">観たい</option><option value="on_hold">保留</option><option value="dropped">断念</option></select></div>
+          </div>
+          <div class="field-grid two-col"><div class="field"><label for="startedField">視聴開始日</label><input id="startedField" name="startedAt" type="date" /></div><div class="field"><label for="finishedField">視聴完了日</label><input id="finishedField" name="finishedAt" type="date" /></div></div>
+          <div class="field-grid two-col"><div class="field"><label for="episodesField">視聴済み話数</label><input id="episodesField" name="watchedEpisodes" type="number" min="0" max="10000" placeholder="例：8" /></div><div class="field"><label for="totalEpisodesField">全話数</label><input id="totalEpisodesField" name="totalEpisodes" type="number" min="0" max="10000" placeholder="例：12" /></div></div>
+
+          <div class="form-section-label">あなたの感想</div>
+          <div class="field-grid score-row"><div class="field"><label for="scoreField">評価（10点満点）</label><select id="scoreField" name="score"><option value="">未評価</option><option value="10">10 — 最高！</option><option value="9">9</option><option value="8">8</option><option value="7">7</option><option value="6">6</option><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></div><label class="check-option"><input type="checkbox" id="favoriteField" name="favorite" /> <span>★ お気に入りに登録</span></label></div>
+          <div class="field"><label for="shortReviewField">ひとこと感想</label><input id="shortReviewField" name="shortReview" maxlength="240" placeholder="観終わった今の気持ちをひとことで" /></div>
+          <div class="field"><label for="reviewField">詳しい感想</label><textarea id="reviewField" name="review" rows="6" maxlength="10000" placeholder="ストーリー、キャラクター、音楽、演出など…感じたことを自由に"></textarea></div>
+          <div class="field"><label for="sceneField">印象に残ったシーン・セリフ</label><textarea id="sceneField" name="memorableScene" rows="3" maxlength="3000" placeholder="また思い出したくなる場面や言葉"></textarea></div>
+          <div class="field"><label for="tagsField">タグ</label><input id="tagsField" name="tags" maxlength="400" placeholder="青春, 泣ける, 音楽が好き（カンマ区切り）" /></div>
+          <div class="field"><label for="urlField">作品リンク（任意）</label><input id="urlField" name="externalUrl" type="url" maxlength="500" placeholder="https://..." /></div>
+          <label class="check-option spoiler-option"><input type="checkbox" id="spoilerField" name="spoiler" /> <span>この感想にはネタバレが含まれる</span></label>
+        </div>
+        <div class="modal-footer"><button type="button" class="button button-quiet" id="cancelFormButton">キャンセル</button><button type="submit" class="button button-primary">保存する</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="detailDialog" class="modal detail-modal" aria-labelledby="detailTitle"><div class="modal-header"><div><span class="eyebrow">MY REVIEW</span><h2 id="detailTitle"></h2></div><button type="button" class="icon-button" id="closeDetailButton" aria-label="閉じる">×</button></div><div class="modal-body" id="detailBody"></div><div class="modal-footer detail-footer"><button class="button button-danger" type="button" id="deleteButton">削除</button><button class="button button-primary" type="button" id="editButton">✎ 編集する</button></div></dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
