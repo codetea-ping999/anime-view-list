@@ -1,9 +1,11 @@
-import { STORAGE_KEY, STATUS_LABELS, TYPE_LABELS, normalizeEntry, parseImport, mergeEntries, serializeBackup, getStats, selectEntries } from './store.js';
+import { STORAGE_KEY, STATUS_LABELS, TYPE_LABELS, normalizeEntry, parseImport, mergeEntries, serializeBackup, getStats, getInsights, selectEntries } from './store.js';
+import { searchAniList } from './catalog.js';
 
 const $ = id => document.getElementById(id);
-const state = { entries: [], status: 'all', query: '', sort: 'updated', favoritesOnly: false, editingId: null, detailId: null, locked: false };
+const state = { entries: [], status: 'all', query: '', sort: 'updated', favoritesOnly: false, editingId: null, detailId: null, selectedCatalog: null, locked: false };
 const revealedSpoilers = new Set();
 let toastTimer;
+let searchController;
 
 function notify(message) {
   $('toast').textContent = message;
@@ -62,6 +64,15 @@ function createCard(entry) {
   const cover = makeElement('div', 'anime-cover');
   const [first, second] = coverPalette(entry.title);
   cover.style.background = `linear-gradient(145deg, ${first}, ${second})`;
+  if (entry.coverImage) {
+    const artwork = makeElement('img', 'cover-image');
+    artwork.src = entry.coverImage;
+    artwork.alt = `${entry.title} の作品画像`;
+    artwork.loading = 'lazy';
+    artwork.referrerPolicy = 'no-referrer';
+    cover.classList.add('has-artwork');
+    cover.append(artwork);
+  }
   const decoration = makeElement('div', 'cover-decoration', '✳');
   const coverText = makeElement('div', 'cover-title', entry.title);
   const coverFoot = makeElement('span', 'cover-foot', 'ANIME JOURNAL');
@@ -98,6 +109,11 @@ function render() {
   $('completedCount').textContent = stats.completed;
   $('watchingCount').textContent = stats.watching;
   $('favoriteCount').textContent = stats.favorites;
+  const insights = getInsights(state.entries);
+  $('loggedEpisodesCount').textContent = insights.episodesLogged;
+  $('thisMonthCount').textContent = insights.loggedThisMonth;
+  $('monthCompletedCount').textContent = insights.completedThisMonth;
+  $('averageScoreValue').textContent = insights.averageScore ?? '—';
   const visible = selectEntries(state.entries, state);
   $('resultCount').textContent = visible.length;
   const grid = $('animeGrid');
@@ -123,6 +139,9 @@ function showForm(id = null) {
   const entry = id ? state.entries.find(item => item.id === id) : null;
   if (id && !entry) return;
   state.editingId = id;
+  state.selectedCatalog = entry?.anilistId ? { anilistId: entry.anilistId, title: entry.title, coverImage: entry.coverImage } : null;
+  searchController?.abort();
+  $('catalogPanel').hidden = true;
   const form = $('entryForm');
   form.reset();
   $('entryDialogTitle').textContent = entry ? '記録を編集' : '作品を記録';
@@ -149,6 +168,9 @@ function formToEntry() {
     updatedAt: now,
     favorite: $('favoriteField').checked,
     spoiler: $('spoilerField').checked,
+    anilistId: state.selectedCatalog?.anilistId ?? null,
+    coverImage: state.selectedCatalog?.coverImage ?? '',
+    watchLog: old?.watchLog ?? [],
   }, { now, makeId: () => globalThis.crypto?.randomUUID?.() ?? `anime-${Date.now()}-${Math.random().toString(36).slice(2)}` });
 }
 
@@ -167,10 +189,163 @@ function saveForm(event) {
   } catch (error) { notify(error.message || '入力内容を確認してください。'); }
 }
 
+function fillFromAniList(anime) {
+  state.selectedCatalog = anime;
+  $('titleField').value = anime.title;
+  $('typeField').value = anime.type;
+  if (anime.year) $('yearField').value = anime.year;
+  if (anime.totalEpisodes) $('totalEpisodesField').value = anime.totalEpisodes;
+  if (anime.externalUrl && !$('urlField').value.trim()) $('urlField').value = anime.externalUrl;
+  if (anime.tags.length && !$('tagsField').value.trim()) $('tagsField').value = anime.tags.join(', ');
+  $('catalogPanel').hidden = true;
+  notify(`「${anime.title}」の作品情報を入力しました。`);
+}
+
+async function searchCatalog() {
+  const keyword = $('titleField').value.trim();
+  if (keyword.length < 2) { notify('作品名を2文字以上入力してください。'); return; }
+  searchController?.abort();
+  const controller = new AbortController();
+  searchController = controller;
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  $('catalogPanel').hidden = false;
+  $('catalogStatus').textContent = 'AniListで作品を検索しています…';
+  $('catalogResults').replaceChildren();
+  $('anilistSearchButton').disabled = true;
+  try {
+    const items = await searchAniList(keyword, { signal: controller.signal });
+    if (controller !== searchController) return;
+    $('catalogStatus').textContent = items.length ? `${items.length}件の候補から選択してください` : '一致する作品がありませんでした。';
+    for (const anime of items) {
+      const button = makeElement('button', 'catalog-result');
+      button.type = 'button';
+      if (anime.coverImage) {
+        const img = makeElement('img', 'catalog-thumbnail');
+        img.src = anime.coverImage;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        button.append(img);
+      } else button.append(makeElement('span', 'catalog-thumbnail catalog-fallback', '✳'));
+      const info = makeElement('div', 'catalog-result-info');
+      info.append(makeElement('strong', '', anime.title));
+      if (anime.alternativeTitle) info.append(makeElement('span', '', anime.alternativeTitle));
+      info.append(makeElement('small', '', `${TYPE_LABELS[anime.type]}${anime.year ? ` · ${anime.year}` : ''}${anime.totalEpisodes ? ` · ${anime.totalEpisodes}話` : ''}`));
+      button.append(info, makeElement('span', 'catalog-select', '選択 ＋'));
+      button.addEventListener('click', () => fillFromAniList(anime));
+      $('catalogResults').append(button);
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') $('catalogStatus').textContent = error.message || '検索できませんでした。手入力で登録できます。';
+    else if (controller === searchController) $('catalogStatus').textContent = '検索がタイムアウトしました。再試行してください。';
+  } finally {
+    clearTimeout(timeout);
+    if (controller === searchController) $('anilistSearchButton').disabled = false;
+  }
+}
+
 function detailSection(container, heading, text) {
   if (!text) return;
   const section = makeElement('section', 'detail-section');
   section.append(makeElement('h3', '', heading), makeElement('p', 'detail-text', text));
+  container.append(section);
+}
+
+function dateTodayLocal() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function logInput(labelText, input) {
+  const label = makeElement('label', 'watchlog-label');
+  label.append(makeElement('span', '', labelText), input);
+  return label;
+}
+
+function addWatchLog(event, entry) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const episode = Number(form.elements.namedItem('episode').value);
+  const date = form.elements.namedItem('watchedAt').value;
+  const note = form.elements.namedItem('note').value;
+  const spoiler = form.elements.namedItem('spoiler').checked;
+  if (entry.totalEpisodes !== null && episode > entry.totalEpisodes) {
+    notify('登録済みの全話数より大きい話数です。作品の全話数を確認してください。');
+    return;
+  }
+  const now = new Date().toISOString();
+  const record = {
+    id: globalThis.crypto?.randomUUID?.() ?? `log-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    episode, watchedAt: date, note, spoiler, createdAt: now,
+  };
+  try {
+    const updated = normalizeEntry({
+      ...entry,
+      status: entry.status === 'planned' ? 'watching' : entry.status,
+      startedAt: entry.startedAt || (entry.finishedAt ? '' : date),
+      watchedEpisodes: Math.max(entry.watchedEpisodes ?? 0, episode),
+      watchLog: [...entry.watchLog, record],
+      updatedAt: now,
+    });
+    if (persist(state.entries.map(item => item.id === entry.id ? updated : item))) {
+      renderDetail(updated);
+      notify(`${episode}話の視聴メモを追加しました。`);
+    }
+  } catch (error) { notify(error.message || '視聴メモを追加できませんでした。'); }
+}
+
+function deleteWatchLog(entry, log) {
+  if (!confirm(`${log.episode}話（${log.watchedAt}）の視聴メモを削除しますか？`)) return;
+  const updated = { ...entry, watchLog: entry.watchLog.filter(item => item.id !== log.id), updatedAt: new Date().toISOString() };
+  if (persist(state.entries.map(item => item.id === entry.id ? updated : item))) {
+    renderDetail(updated);
+    notify('視聴メモを削除しました。');
+  }
+}
+
+function renderWatchLogs(container, entry) {
+  const section = makeElement('section', 'watchlog-section');
+  section.append(makeElement('h3', '', `エピソード視聴メモ · ${entry.watchLog.length}件`));
+  const form = makeElement('form', 'watchlog-form');
+  const fields = makeElement('div', 'watchlog-fields');
+  const episodeInput = makeElement('input');
+  episodeInput.name = 'episode'; episodeInput.type = 'number'; episodeInput.min = '1'; episodeInput.max = String(entry.totalEpisodes ?? 10000);
+  episodeInput.required = true; episodeInput.value = String(Math.min((entry.watchedEpisodes ?? 0) + 1, entry.totalEpisodes ?? 10000));
+  const dateInput = makeElement('input');
+  dateInput.name = 'watchedAt'; dateInput.type = 'date'; dateInput.required = true; dateInput.value = dateTodayLocal();
+  fields.append(logInput('話数', episodeInput), logInput('視聴日', dateInput));
+  const noteInput = makeElement('textarea'); noteInput.name = 'note'; noteInput.rows = 2; noteInput.maxLength = 1200; noteInput.placeholder = 'この話で感じたこと、気づいたこと…';
+  const spoilerInput = makeElement('input'); spoilerInput.name = 'spoiler'; spoilerInput.type = 'checkbox';
+  const spoilerLabel = makeElement('label', 'watchlog-spoiler'); spoilerLabel.append(spoilerInput, makeElement('span', '', 'ネタバレあり'));
+  const submit = makeElement('button', 'button button-secondary', '＋ 視聴メモを残す'); submit.type = 'submit';
+  const actions = makeElement('div', 'watchlog-actions'); actions.append(spoilerLabel, submit);
+  form.append(fields, logInput('感想・メモ', noteInput), actions);
+  form.addEventListener('submit', event => addWatchLog(event, entry));
+  section.append(form);
+  const list = makeElement('div', 'watchlog-list');
+  const sorted = [...entry.watchLog].sort((a, b) => b.watchedAt.localeCompare(a.watchedAt) || b.createdAt.localeCompare(a.createdAt));
+  for (const log of sorted) {
+    const item = makeElement('article', 'watchlog-item');
+    const header = makeElement('div', 'watchlog-item-header');
+    header.append(makeElement('strong', '', `第${log.episode}話`), makeElement('span', '', formatDate(log.watchedAt)));
+    const remove = makeElement('button', 'watchlog-remove', '削除'); remove.type = 'button';
+    remove.setAttribute('aria-label', `第${log.episode}話 ${log.watchedAt} の視聴メモを削除`);
+    remove.addEventListener('click', () => deleteWatchLog(entry, log));
+    header.append(remove);
+    item.append(header);
+    if (log.note) {
+      if (log.spoiler && !revealedSpoilers.has(`log-${log.id}`)) {
+        const reveal = makeElement('button', 'watchlog-reveal', '🔒 ネタバレのあるメモを表示する');
+        reveal.type = 'button';
+        reveal.addEventListener('click', () => { revealedSpoilers.add(`log-${log.id}`); renderDetail(entry); });
+        item.append(reveal);
+      } else item.append(makeElement('p', 'watchlog-note', log.note));
+    }
+    list.append(item);
+  }
+  if (!sorted.length) list.append(makeElement('p', 'watchlog-empty', 'まだエピソード単位のメモはありません。観た日の気持ちを1話ずつ残せます。'));
+  section.append(list);
   container.append(section);
 }
 
@@ -216,6 +391,7 @@ function renderDetail(entry) {
     link.rel = 'noopener noreferrer';
     body.append(link);
   }
+  renderWatchLogs(body, entry);
   body.append(makeElement('p', 'updated-label', `最終更新 ${new Date(entry.updatedAt).toLocaleDateString('ja-JP')}`));
 }
 
@@ -277,6 +453,11 @@ function init() {
   $('addButton').addEventListener('click', () => showForm());
   $('emptyAddButton').addEventListener('click', () => showForm());
   $('entryForm').addEventListener('submit', saveForm);
+  $('anilistSearchButton').addEventListener('click', searchCatalog);
+  $('catalogCloseButton').addEventListener('click', () => { searchController?.abort(); $('catalogPanel').hidden = true; $('anilistSearchButton').disabled = false; });
+  $('titleField').addEventListener('input', event => {
+    if (state.selectedCatalog && event.target.value.trim() !== state.selectedCatalog.title) state.selectedCatalog = null;
+  });
   $('closeFormButton').addEventListener('click', () => $('entryDialog').close());
   $('cancelFormButton').addEventListener('click', () => $('entryDialog').close());
   $('closeDetailButton').addEventListener('click', () => $('detailDialog').close());

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeEntry, parseImport, mergeEntries, serializeBackup, getStats, selectEntries } from '../store.js';
+import { normalizeEntry, parseImport, mergeEntries, serializeBackup, getStats, getInsights, selectEntries } from '../store.js';
 
 const now = '2026-11-29T01:00:00.000Z';
 const makeId = () => 'test-id';
@@ -59,4 +59,40 @@ test('検索・状態・お気に入りフィルターと評価順が動く', ()
 
 test('配列形式の既存データも読み込める', () => {
   assert.equal(parseImport(JSON.stringify([entry()]), { now, makeId }).length, 1);
+});
+
+test('旧形式の記録にも視聴メモとAniListメタデータの既定値が付く', () => {
+  const legacy = { title: '昔観た作品', status: 'completed' };
+  const restored = parseImport(JSON.stringify([legacy]), { now, makeId });
+  assert.deepEqual(restored[0].watchLog, []);
+  assert.equal(restored[0].anilistId, null);
+  assert.equal(restored[0].coverImage, '');
+});
+
+test('エピソードの視聴メモを保存・復元できる', () => {
+  const withLogs = entry({
+    anilistId: 12345,
+    coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/1234.jpg',
+    watchLog: [{ id: 'log-1', episode: 4, watchedAt: '2026-11-28', note: 'ここで泣いた', spoiler: true }],
+  });
+  const roundTrip = parseImport(serializeBackup([withLogs]), { now, makeId });
+  assert.deepEqual(roundTrip, [withLogs]);
+  assert.equal(withLogs.watchLog[0].spoiler, true);
+});
+
+test('不正な視聴メモと外部の画像URLを受け入れない', () => {
+  assert.throws(() => entry({ watchLog: [{ episode: -1, watchedAt: '2026-11-28' }] }), /話数/);
+  assert.throws(() => entry({ watchLog: [{ episode: 2, watchedAt: '2026-02-30' }] }), /日付/);
+  assert.equal(entry({ coverImage: 'https://unsafe.example/track.gif' }).coverImage, '');
+});
+
+test('視聴統計はメモの日付と作品完了日を区別する', () => {
+  const items = [
+    entry({ score: 8, finishedAt: '2026-11-25', watchLog: [{ id: '1', episode: 1, watchedAt: '2026-11-20' }] }),
+    entry({ id: 'another', status: 'watching', score: 10, watchLog: [{ id: '2', episode: 3, watchedAt: '2026-10-31' }] }),
+  ];
+  assert.deepEqual(getInsights(items, '2026-11'), {
+    episodesLogged: 2, loggedThisMonth: 1, completedThisMonth: 1, averageScore: 9,
+  });
+  assert.equal(selectEntries(items, { query: 'ここで' }).length, 0);
 });

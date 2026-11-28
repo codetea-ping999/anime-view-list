@@ -43,6 +43,17 @@
           <div class="stat"><span class="stat-icon yellow">★</span><div><span class="stat-number" id="favoriteCount">0</span><span class="stat-label">お気に入り</span></div></div>
         </section>
 
+        <section class="insights" aria-labelledby="insightsTitle">
+          <div class="insights-title"><span class="eyebrow">YOUR RECAP</span><h2 id="insightsTitle">視聴のふりかえり</h2></div>
+          <div class="insights-grid">
+            <div><span id="loggedEpisodesCount" class="insight-value">0</span><span class="insight-label">視聴メモ（累計）</span></div>
+            <div><span id="thisMonthCount" class="insight-value">0</span><span class="insight-label">今月の視聴メモ</span></div>
+            <div><span id="monthCompletedCount" class="insight-value">0</span><span class="insight-label">今月観終えた作品</span></div>
+            <div><span id="averageScoreValue" class="insight-value">—</span><span class="insight-label">平均評価 / 10</span></div>
+          </div>
+          <p class="insights-note">視聴メモの件数と、入力した視聴完了日・評価をもとに集計しています。</p>
+        </section>
+
         <section class="library" aria-labelledby="libraryTitle">
           <div class="section-heading"><div><span class="eyebrow">THE COLLECTION</span><h2 id="libraryTitle">マイアニメリスト <span id="resultCount" class="result-count">0</span></h2></div></div>
           <div class="toolbar">
@@ -73,7 +84,8 @@
         <div class="modal-header"><div><span class="eyebrow">ADD TO JOURNAL</span><h2 id="entryDialogTitle">作品を記録</h2></div><button type="button" class="icon-button" id="closeFormButton" aria-label="閉じる">×</button></div>
         <div class="modal-body">
           <div class="form-section-label">作品について</div>
-          <div class="field"><label for="titleField">タイトル <span class="required">*</span></label><input id="titleField" name="title" maxlength="120" required placeholder="例：好きなアニメのタイトル" /></div>
+          <div class="field"><label for="titleField">タイトル <span class="required">*</span></label><div class="title-input-row"><input id="titleField" name="title" maxlength="120" required placeholder="例：好きなアニメのタイトル" /><button id="anilistSearchButton" type="button" class="button button-secondary">⌕ AniListで探す</button></div><span class="field-hint">作品情報を検索して自動入力できます（検索時のみAniListに通信します）。手入力も可能です。</span></div>
+          <section class="catalog-panel" id="catalogPanel" hidden aria-label="AniList検索結果"><div class="catalog-heading"><span id="catalogStatus">作品を検索中…</span><button type="button" id="catalogCloseButton" class="icon-button small" aria-label="検索結果を閉じる">×</button></div><div id="catalogResults" class="catalog-results"></div></section>
           <div class="field-grid three-col">
             <div class="field"><label for="typeField">作品タイプ</label><select id="typeField" name="type"><option value="tv">TVアニメ</option><option value="movie">劇場版</option><option value="ova">OVA / ONA</option><option value="other">その他</option></select></div>
             <div class="field"><label for="yearField">公開年</label><input id="yearField" name="year" type="number" min="1900" max="2100" placeholder="2026" /></div>

@@ -5,6 +5,7 @@ export const STATUS_LABELS = Object.freeze({
 });
 export const TYPE_LABELS = Object.freeze({ tv: 'TVアニメ', movie: '劇場版', ova: 'OVA / ONA', other: 'その他' });
 const MAX_ENTRIES = 2000;
+const MAX_WATCH_LOG = 3000;
 
 function stringField(value, max = 10000) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -30,6 +31,40 @@ function urlField(value) {
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.href;
   } catch { /* invalid URL */ }
   throw new Error('作品リンクは http:// または https:// のURLにしてください。');
+}
+
+function coverField(value) {
+  const url = stringField(value, 500);
+  if (!url) return '';
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'https:' && /^(s\d+|cdn)\.anilist\.co$/i.test(parsed.hostname)) return parsed.href;
+  } catch { /* ignore invalid URLs */ }
+  return '';
+}
+
+function positiveId(value) {
+  const n = Number(value);
+  return value !== '' && value !== null && value !== undefined && Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+function normalizeWatchLog(log, { now, makeId }) {
+  if (log === undefined || log === null) return [];
+  if (!Array.isArray(log) || log.length > MAX_WATCH_LOG) throw new Error('視聴メモが多すぎるか、形式が正しくありません。');
+  const normalized = log.map(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('視聴メモの形式が正しくありません。');
+    const episode = Number(item.episode);
+    if (!Number.isInteger(episode) || episode < 1 || episode > 10000) throw new Error('視聴メモの話数が正しくありません。');
+    const watchedAt = dateField(item.watchedAt);
+    if (!watchedAt) throw new Error('視聴メモの日付が正しくありません。');
+    return {
+      id: typeof item.id === 'string' && /^[\w-]{1,80}$/.test(item.id) ? item.id : makeId(),
+      episode, watchedAt, note: stringField(item.note, 1200), spoiler: item.spoiler === true,
+      createdAt: isoTime(item.createdAt, now),
+    };
+  });
+  if (new Set(normalized.map(item => item.id)).size !== normalized.length) throw new Error('視聴メモのIDが重複しています。');
+  return normalized;
 }
 
 function isoTime(value, fallback) {
@@ -65,6 +100,9 @@ export function normalizeEntry(source, { now = new Date().toISOString(), makeId 
     memorableScene: stringField(source.memorableScene, 3000),
     tags: normalizedTags,
     externalUrl: urlField(source.externalUrl),
+    anilistId: positiveId(source.anilistId),
+    coverImage: coverField(source.coverImage),
+    watchLog: normalizeWatchLog(source.watchLog, { now, makeId }),
     createdAt, updatedAt: isoTime(source.updatedAt, now),
   };
 }
@@ -104,13 +142,26 @@ export function getStats(entries) {
   };
 }
 
+export function getInsights(entries, month) {
+  const current = new Date();
+  const monthKey = month ?? `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}`;
+  const logs = entries.flatMap(entry => entry.watchLog ?? []);
+  const ratings = entries.filter(entry => entry.score !== null).map(entry => entry.score);
+  return {
+    episodesLogged: logs.length,
+    loggedThisMonth: logs.filter(log => log.watchedAt.startsWith(monthKey)).length,
+    completedThisMonth: entries.filter(entry => entry.status === 'completed' && entry.finishedAt.startsWith(monthKey)).length,
+    averageScore: ratings.length ? Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length * 10) / 10 : null,
+  };
+}
+
 export function selectEntries(entries, { query = '', status = 'all', favoritesOnly = false, sort = 'updated' } = {}) {
   const term = query.trim().toLocaleLowerCase('ja-JP');
   const filtered = entries.filter(entry => {
     if (status !== 'all' && entry.status !== status) return false;
     if (favoritesOnly && !entry.favorite) return false;
     if (!term) return true;
-    return [entry.title, entry.shortReview, entry.review, entry.memorableScene, ...entry.tags]
+    return [entry.title, entry.shortReview, entry.review, entry.memorableScene, ...entry.tags, ...(entry.watchLog ?? []).map(log => log.note)]
       .some(value => value.toLocaleLowerCase('ja-JP').includes(term));
   });
   return filtered.sort((a, b) => {
