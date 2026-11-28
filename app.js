@@ -335,10 +335,10 @@ function renderWatchLogs(container, entry) {
     header.append(remove);
     item.append(header);
     if (log.note) {
-      if (log.spoiler && !revealedSpoilers.has(`log-${log.id}`)) {
+      if (log.spoiler && !revealedSpoilers.has(`log-${entry.id}-${log.id}`)) {
         const reveal = makeElement('button', 'watchlog-reveal', '🔒 ネタバレのあるメモを表示する');
         reveal.type = 'button';
-        reveal.addEventListener('click', () => { revealedSpoilers.add(`log-${log.id}`); renderDetail(entry); });
+        reveal.addEventListener('click', () => { revealedSpoilers.add(`log-${entry.id}-${log.id}`); renderDetail(entry); });
         item.append(reveal);
       } else item.append(makeElement('p', 'watchlog-note', log.note));
     }

@@ -20,6 +20,8 @@ test('不正な外部URLと逆転した視聴日付を拒否', () => {
   assert.throws(() => entry({ externalUrl: 'javascript:alert(1)' }), /作品リンク/);
   assert.throws(() => entry({ startedAt: '2026-11-20', finishedAt: '2026-11-19' }), /視聴完了日/);
   assert.equal(entry({ externalUrl: 'https://example.org/anime' }).externalUrl, 'https://example.org/anime');
+  assert.equal(entry({ status: '__proto__', type: 'constructor' }).status, 'completed');
+  assert.equal(entry({ status: '__proto__', type: 'constructor' }).type, 'tv');
 });
 
 test('ネタバレ、感想、話数がバックアップを経て復元できる', () => {

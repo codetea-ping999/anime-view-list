@@ -75,8 +75,8 @@ export function normalizeEntry(source, { now = new Date().toISOString(), makeId 
   if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('作品データの形式が正しくありません。');
   const title = stringField(source.title, 120);
   if (!title) throw new Error('タイトルが空の作品データがあります。');
-  const status = STATUS_LABELS[source.status] ? source.status : 'completed';
-  const type = TYPE_LABELS[source.type] ? source.type : 'tv';
+  const status = Object.hasOwn(STATUS_LABELS, source.status) ? source.status : 'completed';
+  const type = Object.hasOwn(TYPE_LABELS, source.type) ? source.type : 'tv';
   const yearNumber = Number(source.year);
   const year = source.year === '' || source.year === null || source.year === undefined ? null :
     (Number.isInteger(yearNumber) && yearNumber >= 1900 && yearNumber <= 2100 ? yearNumber : null);
