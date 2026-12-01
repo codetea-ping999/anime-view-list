@@ -128,3 +128,5 @@ a{color:inherit}
 .watchlog-reveal{margin-top:10px;border:1px dashed #765c7e;border-radius:9px;background:#3b2e50;color:#e8c3db;padding:10px;font-size:11px;width:100%;text-align:left}
 .watchlog-empty{font-size:12px;color:#a19bb5;line-height:1.8;margin:4px 0}
 @media(max-width:760px){.insights{padding:20px 17px}.insights-title{align-items:start;flex-direction:column;gap:6px}.insights-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 8px}.insights-grid>div{padding-left:13px}.insights-grid>div:nth-child(3){border-left:0;padding-left:0}.insight-value{font-size:24px}.title-input-row{flex-wrap:wrap}.title-input-row input{flex-basis:100%}.title-input-row button{width:100%}.watchlog-form{padding:12px}}
+
+.dialog-error{margin:0 0 14px;padding:11px 14px;border:1px solid #b9647a;border-radius:10px;background:#4a2437;color:#ffd9e2;font-size:12px;line-height:1.7}.dialog-error[hidden]{display:none}.detail-modal>.dialog-error{margin:14px 29px 0}

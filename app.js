@@ -2,7 +2,8 @@ import { STORAGE_KEY, STATUS_LABELS, TYPE_LABELS, normalizeEntry, parseImport, m
 import { searchAniList } from './catalog.js';
 
 const $ = id => document.getElementById(id);
-const state = { entries: [], status: 'all', query: '', sort: 'updated', favoritesOnly: false, editingId: null, detailId: null, selectedCatalog: null, locked: false };
+const state = { entries: [], status: 'all', query: '', sort: 'updated', favoritesOnly: false, editingId: null, detailId: null, selectedCatalog: null, autofill: {}, locked: false };
+const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
 const revealedSpoilers = new Set();
 let toastTimer;
 let searchController;
@@ -14,6 +15,22 @@ function notify(message) {
   toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 4000);
 }
 
+// Errors are also shown inside the open modal dialog: showModal() puts the dialog and its backdrop in
+// the top layer, so the fixed-position toast would otherwise be hidden behind them.
+function notifyError(message) {
+  notify(message);
+  const box = document.querySelector('dialog[open] .dialog-error');
+  if (box) { box.textContent = message; box.hidden = false; }
+}
+
+function clearDialogErrors() {
+  for (const box of document.querySelectorAll('.dialog-error')) { box.textContent = ''; box.hidden = true; }
+}
+
+function currentEntry(id) {
+  return state.entries.find(item => item.id === id) ?? null;
+}
+
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -21,20 +38,20 @@ function load() {
     state.locked = false;
   } catch (error) {
     state.locked = true;
-    notify('保存データを読み込めません。上書きを防ぐため保存を停止しました。バックアップから復元してください。');
+    notifyError('保存データを読み込めません。上書きを防ぐため保存を停止しました。バックアップから復元してください。');
     console.error('Cannot read stored anime journal:', error);
   }
 }
 
 function persist(next) {
-  if (state.locked) { notify('現在のデータを保護するため保存できません。バックアップを読み込んで復元してください。'); return false; }
+  if (state.locked) { notifyError('現在のデータを保護するため保存できません。バックアップを読み込んで復元してください。'); return false; }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     state.entries = next;
     render();
     return true;
   } catch {
-    notify('保存に失敗しました。ブラウザの空き容量と保存設定をご確認ください。');
+    notifyError('保存に失敗しました。ブラウザの空き容量と保存設定をご確認ください。');
     return false;
   }
 }
@@ -138,6 +155,8 @@ function render() {
 function showForm(id = null) {
   const entry = id ? state.entries.find(item => item.id === id) : null;
   if (id && !entry) return;
+  clearDialogErrors();
+  state.autofill = {};
   state.editingId = id;
   state.selectedCatalog = entry?.anilistId ? { anilistId: entry.anilistId, title: entry.title, coverImage: entry.coverImage } : null;
   searchController?.abort();
@@ -177,33 +196,53 @@ function formToEntry() {
 function saveForm(event) {
   event.preventDefault();
   if (!$('entryForm').reportValidity()) return;
+  clearDialogErrors();
+  if (state.editingId && !currentEntry(state.editingId)) {
+    // Deleted from another tab while this form was open. Keep the typed values and let the next
+    // "save" create a new record instead of reporting a successful update that saved nothing.
+    state.editingId = null;
+    $('entryDialogTitle').textContent = '作品を記録';
+    notifyError('この記録は別のタブで削除されました。入力内容はそのまま残しています。もう一度「保存する」を押すと新しい記録として保存します。');
+    return;
+  }
   try {
     const entry = formToEntry();
     if (entry.watchedEpisodes !== null && entry.totalEpisodes !== null && entry.watchedEpisodes > entry.totalEpisodes) {
-      notify('視聴済み話数は全話数以下にしてください。');
+      notifyError('視聴済み話数は全話数以下にしてください。');
       return;
     }
     const next = state.editingId ? state.entries.map(item => item.id === state.editingId ? entry : item) : [...state.entries, entry];
-    if (next.length > 2000) { notify('保存できる作品は2000件までです。'); return; }
+    if (next.length > 2000) { notifyError('保存できる作品は2000件までです。'); return; }
     if (persist(next)) { $('entryDialog').close(); notify(state.editingId ? '記録を更新しました。' : '作品を記録しました。'); }
-  } catch (error) { notify(error.message || '入力内容を確認してください。'); }
+  } catch (error) { notifyError(error.message || '入力内容を確認してください。'); }
+}
+
+// Fill a field from the selected AniList result unless the user typed their own value. Values
+// filled by an earlier selection are remembered so choosing a different result replaces them
+// (or clears them when the new result has no such value) instead of mixing two works.
+function autofillField(name, input, value) {
+  const current = input.value.trim();
+  if (current !== '' && current !== state.autofill[name]) return;
+  const next = value ? String(value) : '';
+  input.value = next;
+  state.autofill[name] = next || undefined;
 }
 
 function fillFromAniList(anime) {
   state.selectedCatalog = anime;
   $('titleField').value = anime.title;
   $('typeField').value = anime.type;
-  if (anime.year) $('yearField').value = anime.year;
-  if (anime.totalEpisodes) $('totalEpisodesField').value = anime.totalEpisodes;
-  if (anime.externalUrl && !$('urlField').value.trim()) $('urlField').value = anime.externalUrl;
-  if (anime.tags.length && !$('tagsField').value.trim()) $('tagsField').value = anime.tags.join(', ');
+  autofillField('year', $('yearField'), anime.year);
+  autofillField('totalEpisodes', $('totalEpisodesField'), anime.totalEpisodes);
+  autofillField('url', $('urlField'), anime.externalUrl);
+  autofillField('tags', $('tagsField'), anime.tags.length ? anime.tags.join(', ') : '');
   $('catalogPanel').hidden = true;
   notify(`「${anime.title}」の作品情報を入力しました。`);
 }
 
 async function searchCatalog() {
   const keyword = $('titleField').value.trim();
-  if (keyword.length < 2) { notify('作品名を2文字以上入力してください。'); return; }
+  if (keyword.length < 2) { notifyError('作品名を2文字以上入力してください。'); return; }
   searchController?.abort();
   const controller = new AbortController();
   searchController = controller;
@@ -262,16 +301,20 @@ function logInput(labelText, input) {
   return label;
 }
 
-function addWatchLog(event, entry) {
+function addWatchLog(event, snapshot) {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
+  clearDialogErrors();
+  // Always mutate the latest stored record: this dialog may have been open while another tab edited it.
+  const entry = currentEntry(snapshot.id);
+  if (!entry) { notifyError('この記録は別のタブで削除されました。'); return; }
   const episode = Number(form.elements.namedItem('episode').value);
   const date = form.elements.namedItem('watchedAt').value;
   const note = form.elements.namedItem('note').value;
   const spoiler = form.elements.namedItem('spoiler').checked;
   if (entry.totalEpisodes !== null && episode > entry.totalEpisodes) {
-    notify('登録済みの全話数より大きい話数です。作品の全話数を確認してください。');
+    notifyError('登録済みの全話数より大きい話数です。作品の全話数を確認してください。');
     return;
   }
   const now = new Date().toISOString();
@@ -289,17 +332,20 @@ function addWatchLog(event, entry) {
       updatedAt: now,
     });
     if (persist(state.entries.map(item => item.id === entry.id ? updated : item))) {
-      renderDetail(updated);
+      renderDetail(updated, { resetDraft: true });
       notify(`${episode}話の視聴メモを追加しました。`);
     }
-  } catch (error) { notify(error.message || '視聴メモを追加できませんでした。'); }
+  } catch (error) { notifyError(error.message || '視聴メモを追加できませんでした。'); }
 }
 
-function deleteWatchLog(entry, log) {
+function deleteWatchLog(snapshot, log) {
   if (!confirm(`${log.episode}話（${log.watchedAt}）の視聴メモを削除しますか？`)) return;
+  clearDialogErrors();
+  const entry = currentEntry(snapshot.id);
+  if (!entry) { notifyError('この記録は別のタブで削除されました。'); return; }
   const updated = { ...entry, watchLog: entry.watchLog.filter(item => item.id !== log.id), updatedAt: new Date().toISOString() };
   if (persist(state.entries.map(item => item.id === entry.id ? updated : item))) {
-    renderDetail(updated);
+    renderDetail(updated, { resetDraft: true });
     notify('視聴メモを削除しました。');
   }
 }
@@ -308,6 +354,7 @@ function renderWatchLogs(container, entry) {
   const section = makeElement('section', 'watchlog-section');
   section.append(makeElement('h3', '', `エピソード視聴メモ · ${entry.watchLog.length}件`));
   const form = makeElement('form', 'watchlog-form');
+  form.dataset.entryId = entry.id;
   const fields = makeElement('div', 'watchlog-fields');
   const episodeInput = makeElement('input');
   episodeInput.name = 'episode'; episodeInput.type = 'number'; episodeInput.min = '1'; episodeInput.max = String(entry.totalEpisodes ?? 10000);
@@ -338,7 +385,7 @@ function renderWatchLogs(container, entry) {
       if (log.spoiler && !revealedSpoilers.has(`log-${entry.id}-${log.id}`)) {
         const reveal = makeElement('button', 'watchlog-reveal', '🔒 ネタバレのあるメモを表示する');
         reveal.type = 'button';
-        reveal.addEventListener('click', () => { revealedSpoilers.add(`log-${entry.id}-${log.id}`); renderDetail(entry); });
+        reveal.addEventListener('click', () => { revealedSpoilers.add(`log-${entry.id}-${log.id}`); renderDetail(currentEntry(entry.id) ?? entry); });
         item.append(reveal);
       } else item.append(makeElement('p', 'watchlog-note', log.note));
     }
@@ -349,9 +396,29 @@ function renderWatchLogs(container, entry) {
   container.append(section);
 }
 
-function renderDetail(entry) {
+// The unsaved episode-note form lives inside the detail body, which is rebuilt on every render
+// (e.g. when a spoiler is revealed). Carry its contents over so a half-written note is not lost.
+function captureWatchLogDraft(body, entryId) {
+  const form = body.querySelector('.watchlog-form');
+  if (!form || form.dataset.entryId !== entryId) return null;
+  const field = name => form.elements.namedItem(name);
+  return { episode: field('episode').value, watchedAt: field('watchedAt').value, note: field('note').value, spoiler: field('spoiler').checked };
+}
+
+function restoreWatchLogDraft(body, draft) {
+  const form = body.querySelector('.watchlog-form');
+  if (!form || !draft) return;
+  const field = name => form.elements.namedItem(name);
+  field('episode').value = draft.episode;
+  field('watchedAt').value = draft.watchedAt;
+  field('note').value = draft.note;
+  field('spoiler').checked = draft.spoiler;
+}
+
+function renderDetail(entry, { resetDraft = false } = {}) {
   $('detailTitle').textContent = entry.title;
   const body = $('detailBody');
+  const draft = resetDraft ? null : captureWatchLogDraft(body, entry.id);
   body.replaceChildren();
   const metadata = makeElement('div', 'detail-meta');
   metadata.append(makeElement('span', `status-pill status-${entry.status}`, STATUS_LABELS[entry.status]), makeElement('span', '', TYPE_LABELS[entry.type]));
@@ -375,7 +442,7 @@ function renderDetail(entry) {
     spoiler.append(makeElement('div', 'spoiler-symbol', '🔒'), makeElement('strong', '', 'この先はネタバレを含みます'), makeElement('p', '', '感想と印象的なシーンを表示するには、下のボタンを押してください。'));
     const reveal = makeElement('button', 'button button-secondary', '感想を表示する');
     reveal.type = 'button';
-    reveal.addEventListener('click', () => { revealedSpoilers.add(entry.id); renderDetail(entry); });
+    reveal.addEventListener('click', () => { revealedSpoilers.add(entry.id); renderDetail(currentEntry(entry.id) ?? entry); });
     spoiler.append(reveal);
     body.append(spoiler);
   }
@@ -392,12 +459,14 @@ function renderDetail(entry) {
     body.append(link);
   }
   renderWatchLogs(body, entry);
+  restoreWatchLogDraft(body, draft);
   body.append(makeElement('p', 'updated-label', `最終更新 ${new Date(entry.updatedAt).toLocaleDateString('ja-JP')}`));
 }
 
 function showDetail(id) {
   const entry = state.entries.find(item => item.id === id);
   if (!entry) return;
+  clearDialogErrors();
   state.detailId = id;
   renderDetail(entry);
   $('detailDialog').showModal();
@@ -433,7 +502,9 @@ async function importEntries(event) {
   if (!file) return;
   input.value = '';
   try {
-    if (file.size > 2 * 1024 * 1024) throw new Error('バックアップファイルは2MB以下にしてください。');
+    // Backups are pretty-printed JSON and can be larger than the data held in localStorage, so the
+    // limit must stay above what the app itself can export (2000 entries of long reviews).
+    if (file.size > MAX_BACKUP_BYTES) throw new Error('バックアップファイルが大きすぎます（上限 32MB）。');
     const imported = parseImport(await file.text());
     const question = state.locked
       ? `復元する${imported.length}件で、読み込めなかった保存データを上書きしますか？\n元のデータは失われる可能性があります。`
@@ -444,7 +515,7 @@ async function importEntries(event) {
     state.locked = false;
     if (!persist(next)) state.locked = previousLocked;
     else notify(`${imported.length}件のバックアップを読み込みました。`);
-  } catch (error) { notify(error.message || 'バックアップを読み込めませんでした。'); }
+  } catch (error) { notifyError(error.message || 'バックアップを読み込めませんでした。'); }
 }
 
 function init() {

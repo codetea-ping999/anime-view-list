@@ -83,6 +83,7 @@
       <form id="entryForm" novalidate>
         <div class="modal-header"><div><span class="eyebrow">ADD TO JOURNAL</span><h2 id="entryDialogTitle">作品を記録</h2></div><button type="button" class="icon-button" id="closeFormButton" aria-label="閉じる">×</button></div>
         <div class="modal-body">
+          <p class="dialog-error" role="alert" hidden></p>
           <div class="form-section-label">作品について</div>
           <div class="field"><label for="titleField">タイトル <span class="required">*</span></label><div class="title-input-row"><input id="titleField" name="title" maxlength="120" required placeholder="例：好きなアニメのタイトル" /><button id="anilistSearchButton" type="button" class="button button-secondary">⌕ AniListで探す</button></div><span class="field-hint">作品情報を検索して自動入力できます（検索時のみAniListに通信します）。手入力も可能です。</span></div>
           <section class="catalog-panel" id="catalogPanel" hidden aria-label="AniList検索結果"><div class="catalog-heading"><span id="catalogStatus">作品を検索中…</span><button type="button" id="catalogCloseButton" class="icon-button small" aria-label="検索結果を閉じる">×</button></div><div id="catalogResults" class="catalog-results"></div></section>
@@ -107,7 +108,7 @@
       </form>
     </dialog>
 
-    <dialog id="detailDialog" class="modal detail-modal" aria-labelledby="detailTitle"><div class="modal-header"><div><span class="eyebrow">MY REVIEW</span><h2 id="detailTitle"></h2></div><button type="button" class="icon-button" id="closeDetailButton" aria-label="閉じる">×</button></div><div class="modal-body" id="detailBody"></div><div class="modal-footer detail-footer"><button class="button button-danger" type="button" id="deleteButton">削除</button><button class="button button-primary" type="button" id="editButton">✎ 編集する</button></div></dialog>
+    <dialog id="detailDialog" class="modal detail-modal" aria-labelledby="detailTitle"><div class="modal-header"><div><span class="eyebrow">MY REVIEW</span><h2 id="detailTitle"></h2></div><button type="button" class="icon-button" id="closeDetailButton" aria-label="閉じる">×</button></div><p class="dialog-error" role="alert" hidden></p><div class="modal-body" id="detailBody"></div><div class="modal-footer detail-footer"><button class="button button-danger" type="button" id="deleteButton">削除</button><button class="button button-primary" type="button" id="editButton">✎ 編集する</button></div></dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>
 </html>
