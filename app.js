@@ -345,7 +345,8 @@ function deleteWatchLog(snapshot, log) {
   if (!entry) { notifyError('この記録は別のタブで削除されました。'); return; }
   const updated = { ...entry, watchLog: entry.watchLog.filter(item => item.id !== log.id), updatedAt: new Date().toISOString() };
   if (persist(state.entries.map(item => item.id === entry.id ? updated : item))) {
-    renderDetail(updated, { resetDraft: true });
+    // Deleting a saved note must not discard a note the user is still composing.
+    renderDetail(updated);
     notify('視聴メモを削除しました。');
   }
 }

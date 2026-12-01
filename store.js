@@ -23,14 +23,21 @@ function episodeField(value) {
   return Number.isInteger(n) && n >= 0 && n <= 10000 ? n : null;
 }
 
+// The canonical href may be longer than the typed text (non-ASCII characters are percent-encoded), so the
+// limit applies to the typed input and to the canonical form separately. Truncating a canonical URL on reload
+// would silently change its destination, so oversized values are rejected instead.
+const MAX_URL_HREF = 4096;
+
 function urlField(value) {
-  const url = stringField(value, 500);
-  if (!url) return '';
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.href;
-  } catch { /* invalid URL */ }
-  throw new Error('作品リンクは http:// または https:// のURLにしてください。');
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return '';
+  if (raw.length <= MAX_URL_HREF) {
+    try {
+      const parsed = new URL(raw);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.href.length <= MAX_URL_HREF) return parsed.href;
+    } catch { /* invalid URL */ }
+  }
+  throw new Error('作品リンクは http:// または https:// のURL（4096文字以内）にしてください。');
 }
 
 function coverField(value) {

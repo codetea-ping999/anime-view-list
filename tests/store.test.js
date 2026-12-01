@@ -24,6 +24,14 @@ test('不正な外部URLと逆転した視聴日付を拒否', () => {
   assert.equal(entry({ status: '__proto__', type: 'constructor' }).type, 'tv');
 });
 
+test('日本語を含むURLは正規化後も再読み込みで変化しない', () => {
+  const typed = `https://example.org/${'あ'.repeat(60)}`;
+  const first = entry({ externalUrl: typed }).externalUrl;
+  assert.ok(first.length > 500);
+  assert.equal(entry({ externalUrl: first }).externalUrl, first);
+  assert.throws(() => entry({ externalUrl: `https://example.org/${'a'.repeat(5000)}` }), /作品リンク/);
+});
+
 test('ネタバレ、感想、話数がバックアップを経て復元できる', () => {
   const original = entry({ spoiler: true, shortReview: '良かった', review: '最終話が好き', watchedEpisodes: 12, totalEpisodes: 12 });
   const exported = serializeBackup([original], now);
